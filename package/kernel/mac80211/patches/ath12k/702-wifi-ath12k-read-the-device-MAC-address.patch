@@ -1,0 +1,34 @@
+From: thefutureisprivate <contact@thefutureisprivate.dev>
+Subject: [PATCH] wifi: ath12k: use the device MAC address
+
+Platforms can provision factory MAC addresses in the firmware node
+associated with each radio. Pass each radio's own device to
+device_get_mac_address() so it can resolve the device's MAC property or
+NVMEM cell. Prefer that address when valid and preserve the firmware
+fallback and per-pdev address adjustment.
+
+Link: https://lore.kernel.org/r/20261014-b4-nvmem-efivar-v1-4-187c85f65018@oss.qualcomm.com
+Signed-off-by: thefutureisprivate <contact@thefutureisprivate.dev>
+---
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -14798,6 +14798,7 @@ static int ath12k_mac_hw_register(struct
+ 
+ 	for_each_ar(ah, ar, i) {
+ 		u32 ht_cap_info = 0;
++		u8 address[ETH_ALEN];
+ 
+ 		pdev = ar->pdev;
+ 		if (ar->ab->pdevs_macaddr_valid) {
+@@ -14807,6 +14808,11 @@ static int ath12k_mac_hw_register(struct
+ 			ar->mac_addr[4] += ar->pdev_idx;
+ 		}
+ 
++		if (!device_get_mac_address(ar->ab->dev, address)) {
++			ether_addr_copy(ar->mac_addr, address);
++			ar->mac_addr[4] += ar->pdev_idx;
++		}
++
+ 		ret = ath12k_mac_setup_register(ar, &ht_cap_info, hw->wiphy->bands);
+ 		if (ret)
+ 			goto err_cleanup_unregister;
