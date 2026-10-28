@@ -8,10 +8,14 @@
 #include "vrx619_aca.h"
 
 #define VRX619_ACA_MAGIC		0x41434132
-#define VRX619_ACA_TYPE		0x001f0106
 #define VRX619_ACA_HEADER		20
 #define VRX619_ACA_SRAM_START	0x100000
 #define VRX619_ACA_SRAM_END	0x17fc00
+
+static bool vrx619_aca_type_valid(u32 type)
+{
+	return type == 0x00140006 || type == 0x001f0106;
+}
 
 static bool vrx619_aca_sram(u32 base, u32 size)
 {
@@ -104,7 +108,7 @@ int vrx619_aca_parse(struct vrx619_aca_fw *fw, const u8 *data, size_t size)
 	memset(fw, 0, sizeof(*fw));
 	if (size < VRX619_ACA_HEADER ||
 	    get_unaligned_be32(data) != VRX619_ACA_MAGIC ||
-	    get_unaligned_be32(data + 4) != VRX619_ACA_TYPE)
+	    !vrx619_aca_type_valid(get_unaligned_be32(data + 4)))
 		return -EINVAL;
 	header = get_unaligned_be32(data + 8);
 	payload = get_unaligned_be32(data + 12);
