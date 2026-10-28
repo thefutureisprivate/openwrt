@@ -20,6 +20,7 @@
 struct controller {
 	struct vrx619_line line;
 	struct uloop_timeout timer;
+	struct uloop_fd events;
 	struct ubus_auto_conn bus;
 	struct blob_buf reply;
 	uint32_t dropped;
@@ -134,10 +135,8 @@ static void state_changed(struct controller *c, enum vrx619_phase previous)
 	}
 }
 
-static void tick(struct uloop_timeout *timer)
+static void read_events(struct controller *c)
 {
-	struct controller *c = container_of(timer, struct controller, timer);
-	enum vrx619_phase previous = c->line.phase;
 	struct vrx619_event event;
 	unsigned int count;
 	ssize_t size;
@@ -148,18 +147,43 @@ static void tick(struct uloop_timeout *timer)
 		if (size < 0) {
 			if (errno == EINTR)
 				continue;
+			if (errno != EAGAIN)
+				uloop_fd_delete(&c->events);
 			break;
 		}
-		if (size != sizeof(event) || event.size > sizeof(event.data))
+		if (size != sizeof(event) || event.size > sizeof(event.data)) {
+			uloop_fd_delete(&c->events);
 			break;
+		}
 		if (c->dropped != event.dropped) {
 			c->dropped = event.dropped;
 			vrx619_line_lost_events(&c->line, now_ms());
 		}
 		vrx619_line_event(&c->line, event.command, event.data, event.size, now_ms());
 	}
+}
+
+static void modem_events(struct uloop_fd *fd, unsigned int events)
+{
+	struct controller *c = container_of(fd, struct controller, events);
+	enum vrx619_phase previous = c->line.phase;
+
+	(void)events;
+	read_events(c);
+	state_changed(c, previous);
+}
+
+static void tick(struct uloop_timeout *timer)
+{
+	struct controller *c = container_of(timer, struct controller, timer);
+	enum vrx619_phase previous = c->line.phase;
+
+	read_events(c);
 	vrx619_line_tick(&c->line, now_ms());
 	state_changed(c, previous);
+	/* Re-arm after modem errors; recovery attempts remain timer driven. */
+	if (!c->events.registered && uloop_fd_add(&c->events, ULOOP_READ))
+		syslog(LOG_ERR, "cannot watch modem events: %s", strerror(errno));
 	uloop_timeout_set(timer, 1000);
 }
 
@@ -298,6 +322,8 @@ int main(int argc, char **argv)
 	}
 	c->bus.cb = bus_connected;
 	ubus_auto_connect(&c->bus);
+	c->events.fd = c->fd;
+	c->events.cb = modem_events;
 	c->timer.cb = tick;
 	vrx619_line_start(&c->line, now_ms());
 	uloop_timeout_set(&c->timer, 1);
@@ -305,6 +331,7 @@ int main(int argc, char **argv)
 	ret = vrx619_line_stop(&c->line);
 	if (ret)
 		syslog(LOG_ERR, "cannot stop line: %s", strerror(-ret));
+	uloop_fd_delete(&c->events);
 	ubus_auto_shutdown(&c->bus);
 	uloop_done();
 	blob_buf_free(&c->reply);
