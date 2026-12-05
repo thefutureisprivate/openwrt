@@ -77,7 +77,6 @@ struct vrx619_dp {
 	struct mutex state_lock; /* Shared ATM/PTM engine lifetime. */
 	spinlock_t atm_lock; /* VCC configuration and removal versus send/setup. */
 	struct kref ref;
-	unsigned int atm_users;
 	u32 atm_generation;
 	u32 atm_applied;
 	unsigned int transport;
@@ -467,11 +466,14 @@ static void vrx619_link_work(struct work_struct *work)
 		if (ret)
 			goto error;
 		WRITE_ONCE(dp->traffic_enabled, showtime);
-		if (showtime && transport == VRX619_TRANSPORT_PTM)
-			netif_carrier_on(dp->netdev);
 		if (showtime && transport == VRX619_TRANSPORT_ATM)
 			atm_dev_signal_change(dp->atm, ATM_PHY_SIG_FOUND);
 	}
+	/* Reopening can precede the worker observing the administrative down. */
+	if (showtime && transport == VRX619_TRANSPORT_PTM && READ_ONCE(dp->ptm_up))
+		netif_carrier_on(dp->netdev);
+	else
+		netif_carrier_off(dp->netdev);
 again:
 	if (READ_ONCE(dp->running))
 		schedule_delayed_work(&dp->link_work, msecs_to_jiffies(250));
@@ -618,11 +620,14 @@ static int vrx619_open(struct net_device *ndev)
 	mutex_lock(&dp->state_lock);
 	if (dp->removed || !READ_ONCE(dp->registered))
 		ret = -ENODEV;
+	else if (READ_ONCE(dp->fault))
+		ret = -EIO;
 	else if (!dp->running)
 		ret = vrx619_start(dp);
 	if (!ret) {
 		WRITE_ONCE(dp->ptm_up, true);
 		netif_start_queue(ndev);
+		mod_delayed_work(system_wq, &dp->link_work, 0);
 	}
 	mutex_unlock(&dp->state_lock);
 	return ret;
@@ -636,8 +641,9 @@ static int vrx619_close(struct net_device *ndev)
 	WRITE_ONCE(dp->ptm_up, false);
 	netif_tx_disable(ndev);
 	netif_carrier_off(ndev);
-	if (!dp->atm_users && dp->running)
-		vrx619_stop(dp);
+	/* Firmware retains packet buffers until the modem is stopped or reset. */
+	if (dp->running)
+		mod_delayed_work(system_wq, &dp->link_work, 0);
 	mutex_unlock(&dp->state_lock);
 	return 0;
 }
@@ -705,7 +711,6 @@ static int vrx619_atm_open(struct atm_vcc *vcc)
 	dp->vcc[slot].pvc.vci = vcc->vci;
 	vcc->dev_data = &dp->vcc[slot];
 	rcu_assign_pointer(dp->vcc[slot].vcc, vcc);
-	dp->atm_users++;
 	dp->atm_generation++;
 	spin_unlock_bh(&dp->atm_lock);
 	set_bit(ATM_VF_ADDR, &vcc->flags);
@@ -728,17 +733,12 @@ static void vrx619_atm_close(struct atm_vcc *vcc)
 	spin_lock_bh(&dp->atm_lock);
 	RCU_INIT_POINTER(vc->vcc, NULL);
 	vc->pvc.configured = false;
-	dp->atm_users--;
 	dp->atm_generation++;
 	spin_unlock_bh(&dp->atm_lock);
 	synchronize_net();
 	vcc->dev_data = NULL;
-	if (!dp->removed && dp->running) {
-		if (!dp->atm_users && !dp->ptm_up)
-			vrx619_stop(dp);
-		else
-			mod_delayed_work(system_wq, &dp->link_work, 0);
-	}
+	if (!dp->removed && dp->running)
+		mod_delayed_work(system_wq, &dp->link_work, 0);
 	mutex_unlock(&dp->state_lock);
 }
 
