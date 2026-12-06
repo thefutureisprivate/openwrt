@@ -1,0 +1,70 @@
+wifi: ath: recover the FRITZ!Box 5690 Pro HW5 factory Wi-Fi MACs
+
+EVA can leave the per-radio MAC placeholders at zero on HW5 RAM boots.
+Derive the factory address from the bootloader's /chosen/maca and its
+radio index. The factory table assigns offsets 13, 14 and 15 to the
+2.4, 5 and 6 GHz radios, respectively.
+
+Use the shared HW5 helper in ath11k when its device address lookup
+fails. Keep the driver's firmware fallback if EVA provides no valid
+address.
+
+--- /dev/null
++++ b/drivers/net/wireless/ath/avm-factory-mac.h
+@@ -0,0 +1,36 @@
++/* SPDX-License-Identifier: BSD-3-Clause-Clear */
++#ifndef ATH_AVM_FACTORY_MAC_H
++#define ATH_AVM_FACTORY_MAC_H
++
++#include <linux/etherdevice.h>
++#include <linux/of.h>
++#include <linux/property.h>
++
++/* The 5690 Pro HW5's factory MAC table places the three Wi-Fi addresses
++ * 13, 14 and 15 addresses after the base MAC exported by EVA.
++ */
++static inline int ath_avm_hw5_get_mac(struct device *dev, u8 *addr)
++{
++	const char *name, *base;
++	unsigned int index;
++	u8 mac[ETH_ALEN];
++
++	if (!of_machine_is_compatible("avm,fritzbox-5690-pro-hw5") ||
++	    device_property_read_string(dev, "avm,mac-name", &name) ||
++	    strncmp(name, "macwifi_", 8) || strlen(name) != 9 ||
++	    name[8] < '0' || name[8] > '2' ||
++	    !of_chosen || of_property_read_string(of_chosen, "maca", &base) ||
++	    strlen(base) != 3 * ETH_ALEN - 1 ||
++	    !mac_pton(base, mac) || !is_valid_ether_addr(mac))
++		return -ENODATA;
++
++	index = name[8] - '0';
++	eth_addr_add(mac, 13 + index);
++	if (!is_valid_ether_addr(mac))
++		return -EINVAL;
++
++	ether_addr_copy(addr, mac);
++	return 0;
++}
++
++#endif
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -12,6 +12,7 @@
+ #include <net/if_inet6.h>
+ #include <net/ipv6.h>
+ 
++#include "../avm-factory-mac.h"
+ #include "mac.h"
+ #include "core.h"
+ #include "debug.h"
+@@ -10727,7 +10728,8 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	device_get_mac_address(ab->dev, mac_addr);
++	if (device_get_mac_address(ab->dev, mac_addr))
++		ath_avm_hw5_get_mac(ab->dev, mac_addr);
+ 
+ 	for (i = 0; i < ab->num_radios; i++) {
+ 		pdev = &ab->pdevs[i];
