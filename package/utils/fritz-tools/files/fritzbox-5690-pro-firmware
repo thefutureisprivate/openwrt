@@ -31,6 +31,36 @@ copy_firmware() {
 		fail "Cannot stage firmware: $1"
 }
 
+# The stock PCIe firmware supports a QRTR node ID per radio. Describe it
+# in the ath12k API 2 container so the two radios get separate instances.
+write_le32() {
+	local value="$1" byte
+
+	for byte in 0 8 16 24; do
+		printf "$(printf '\\%03o' "$(((value >> byte) & 255))")" || return 1
+	done
+}
+
+write_ath12k_ie() {
+	local type="$1" file="$2" length padding
+
+	length=$(wc -c < "$file") || return 1
+	write_le32 "$type" && write_le32 "$length" && cat "$file" || return 1
+	padding=$(((4 - length % 4) % 4))
+	if [ "$padding" -ne 0 ]; then
+		dd if=/dev/zero bs=1 count="$padding" 2>/dev/null || return 1
+	fi
+}
+
+make_ath12k_api2() {
+	local directory="$1"
+
+	printf 'QCOM-ATH12K-FW\000\000' || return 1
+	printf '\001\000\000\000\001\000\000\000\001\000\000\000' || return 1
+	write_ath12k_ie 2 "$directory/amss.bin" || return 1
+	write_ath12k_ie 3 "$directory/m3.bin"
+}
+
 [ "$#" -eq 2 ] || {
 	echo "Usage: $0 FRITZ.Box_5690_Pro-08.25.image output-directory" >&2
 	echo "Import locally supplied firmware before binding the modem and Wi-Fi drivers." >&2
@@ -78,9 +108,14 @@ for prefix in q6_fw m3_fw; do
 done
 copy_firmware lib/firmware/regdb-pine.bin ath11k/IPQ9574/hw1.0/regdb.bin
 copy_firmware lib/firmware/regdb-waikiki.bin ath12k/QCN9274/hw2.0/regdb.bin
-for file in amss.bin m3.bin; do
-	copy_firmware "lib/firmware/qcn9224/$file" "ath12k/QCN9274/hw2.0/$file"
+pcie_firmware=ath12k/QCN9274/hw2.0
+for file in amss.bin m3.bin license.dat; do
+	copy_firmware "lib/firmware/qcn9224/$file" "$pcie_firmware/$file"
 done
+
+make_ath12k_api2 "$work/firmware/$pcie_firmware" > \
+	"$work/firmware/$pcie_firmware/firmware-2.bin" ||
+	fail "Cannot build ath12k firmware container"
 copy_firmware lib/firmware/IPQ9574/bdwlan_HW279_1.bin \
 	avm/fritzbox-5690-pro/ipq9574.bin
 copy_firmware lib/firmware/qcn9224/bdwlan_HW279_1.b0002 \
