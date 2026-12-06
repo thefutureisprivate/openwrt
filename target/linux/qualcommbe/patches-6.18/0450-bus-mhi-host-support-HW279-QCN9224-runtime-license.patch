@@ -1,0 +1,137 @@
+bus: mhi: host: supply the HW279 QCN9224 runtime license
+
+The QCN9224 endpoints on FRITZ!Box 5690 Pro HW5 consume a runtime license
+before the secondary bootloader accepts AMSS. Load the license from the
+locally imported stock firmware and clear the unused boot-argument
+pointer before publishing the coherent buffer's DMA address.
+
+Retain the immutable buffer until controller teardown so the endpoint
+can read it again on a firmware restart. Limit the handoff to the HW5
+machine and its Qualcomm PCI endpoints.
+
+--- a/drivers/bus/mhi/host/boot.c
++++ b/drivers/bus/mhi/host/boot.c
+@@ -13,9 +13,12 @@
+ #include <linux/list.h>
+ #include <linux/mhi.h>
+ #include <linux/module.h>
++#include <linux/of.h>
++#include <linux/pci.h>
+ #include <linux/random.h>
+ #include <linux/slab.h>
+ #include <linux/wait.h>
++#include <linux/unaligned.h>
+ #include "internal.h"
+ 
+ /* Setup RDDM vector table for RDDM transfer and program RXVEC */
+@@ -621,6 +624,88 @@
+ 		wake_up_all(&mhi_cntrl->state_event);
+ }
+ 
++/* QCN9224 on HW279 expects the vendor's runtime license before AMSS. */
++#define HW279_QCN_LICENSE_SIZE	3929
++#define HW279_PCIE_REMAP_BAR	0x310c
++#define HW279_PCIE_LICENSE_PTR	0x3168
++#define HW279_BOOT_ARGS_PTR	0x84040
++
++static int mhi_prepare_hw279_amss(struct mhi_controller *mhi_cntrl)
++{
++	struct device *dev = mhi_cntrl->cntrl_dev;
++	const struct firmware *firmware;
++	struct pci_dev *pdev;
++	size_t padded, len;
++	u32 window, value;
++	int ret;
++
++	if (!of_machine_is_compatible("avm,fritzbox-5690-pro-hw5") ||
++	    !dev_is_pci(dev))
++		return 0;
++
++	pdev = to_pci_dev(dev);
++	if (pdev->vendor != PCI_VENDOR_ID_QCOM || pdev->device != 0x1109)
++		return 0;
++	if (mhi_cntrl->reg_len < HW279_BOOT_ARGS_PTR + sizeof(u32))
++		return -EINVAL;
++
++	if (!mhi_cntrl->hw279_license) {
++		ret = request_firmware(&firmware,
++				       "ath12k/QCN9274/hw2.0/license.dat", dev);
++		if (ret)
++			return ret;
++		if (firmware->size != HW279_QCN_LICENSE_SIZE) {
++			release_firmware(firmware);
++			return -EINVAL;
++		}
++
++		padded = ALIGN(firmware->size, 4);
++		len = padded + 12;
++		mhi_cntrl->hw279_license = dmam_alloc_coherent(dev, len,
++						 &mhi_cntrl->hw279_license_dma,
++						 GFP_KERNEL);
++		if (!mhi_cntrl->hw279_license) {
++			release_firmware(firmware);
++			return -ENOMEM;
++		}
++		if (upper_32_bits(mhi_cntrl->hw279_license_dma)) {
++			dmam_free_coherent(dev, len, mhi_cntrl->hw279_license,
++					   mhi_cntrl->hw279_license_dma);
++			mhi_cntrl->hw279_license = NULL;
++			release_firmware(firmware);
++			return -EOVERFLOW;
++		}
++		memset(mhi_cntrl->hw279_license, 0, len);
++		memcpy(mhi_cntrl->hw279_license, "SSLD", 4);
++		put_unaligned_le32(padded, mhi_cntrl->hw279_license + 4);
++		memcpy(mhi_cntrl->hw279_license + 8, firmware->data,
++		       firmware->size);
++		release_firmware(firmware);
++	}
++
++	/* Clear the unused boot-argument pointer through the BAR window. */
++	ret = mhi_read_reg(mhi_cntrl, mhi_cntrl->regs, HW279_PCIE_REMAP_BAR,
++			   &window);
++	if (ret)
++		return ret;
++	mhi_write_reg(mhi_cntrl, mhi_cntrl->regs, HW279_PCIE_REMAP_BAR,
++		      (window & ~0x3f) | 0x4000003c);
++	mhi_write_reg(mhi_cntrl, mhi_cntrl->regs, HW279_BOOT_ARGS_PTR, 0);
++	ret = mhi_read_reg(mhi_cntrl, mhi_cntrl->regs, HW279_BOOT_ARGS_PTR,
++			   &value);
++	mhi_write_reg(mhi_cntrl, mhi_cntrl->regs, HW279_PCIE_REMAP_BAR,
++		      window);
++	if (ret || value)
++		return ret ?: -EIO;
++
++	/* The endpoint reads this coherent buffer during the SBL handoff. */
++	mhi_write_reg(mhi_cntrl, mhi_cntrl->regs, HW279_PCIE_LICENSE_PTR, 0);
++	dma_wmb();
++	mhi_write_reg(mhi_cntrl, mhi_cntrl->regs, HW279_PCIE_LICENSE_PTR,
++		      lower_32_bits(mhi_cntrl->hw279_license_dma));
++	return 0;
++}
++
+ int mhi_download_amss_image(struct mhi_controller *mhi_cntrl)
+ {
+ 	struct image_info *image_info = mhi_cntrl->fbc_image;
+@@ -631,7 +716,9 @@
+ 	if (!image_info)
+ 		return -EIO;
+ 
+-	ret = mhi_fw_load_bhie(mhi_cntrl,
++	ret = mhi_prepare_hw279_amss(mhi_cntrl);
++	if (!ret)
++		ret = mhi_fw_load_bhie(mhi_cntrl,
+ 			       /* Vector table is the last entry */
+ 			       &image_info->mhi_buf[image_info->entries - 1]);
+ 	if (ret) {
+--- a/include/linux/mhi.h
++++ b/include/linux/mhi.h
+@@ -449,6 +449,8 @@
+ 	bool wake_set;
+ 	unsigned long irq_flags;
+ 	u32 mru;
++	void *hw279_license;
++	dma_addr_t hw279_license_dma;
+ };
+ 
+ /**
