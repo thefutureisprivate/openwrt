@@ -1,0 +1,53 @@
+wifi: ath12k: use stock FRITZ!OS TPC tags on HW5
+
+The QCN9224 firmware from FRITZ!OS 8.25 uses 0x3b6 and 0x3b7 for the
+TPC command and channel power TLVs. The existing WMI service flag
+indicates support for extended TPC, with no tag numbering information.
+
+Select the alternate tag IDs for the matching board and firmware build.
+Use the existing TPC service checks, power calculations and regulatory
+limits for both tag pairs.
+
+--- a/drivers/net/wireless/ath/ath12k/wmi.c
++++ b/drivers/net/wireless/ath/ath12k/wmi.c
+@@ -11517,11 +11517,22 @@
+ 	struct wmi_vdev_set_tpc_power_cmd *cmd;
+ 	struct ath12k_wmi_pdev *wmi = ar->wmi;
+ 	struct wmi_vdev_ch_power_params *ch;
++	u16 cmd_tag = WMI_TAG_VDEV_SET_TPC_POWER_CMD;
++	u16 chan_tag = WMI_TAG_VDEV_CH_POWER_INFO;
+ 	int i, ret, len, array_len;
+ 	struct sk_buff *skb;
+ 	struct wmi_tlv *tlv;
+ 	u8 *ptr;
+ 
++	/* FRITZ!OS 8.25 uses a different TPC TLV layout on QCN9224. */
++	if (ar->ab->hw_rev == ATH12K_HW_QCN9274_HW20 &&
++	    of_machine_is_compatible("avm,fritzbox-5690-pro-hw5") &&
++	    !strcmp(ar->ab->qmi.target.fw_build_id,
++		    "QC_IMAGE_VERSION_STRING=WLAN.WBE.1.4-01734-QCAHKSWPL_SILICONZ-1")) {
++		cmd_tag = 0x3b6;
++		chan_tag = 0x3b7;
++	}
++
+ 	array_len = sizeof(*ch) * param->num_pwr_levels;
+ 	len = sizeof(*cmd) + TLV_HDR_SIZE + array_len;
+ 
+@@ -11532,7 +11543,7 @@
+ 	ptr = skb->data;
+ 
+ 	cmd = (struct wmi_vdev_set_tpc_power_cmd *)ptr;
+-	cmd->tlv_header = ath12k_wmi_tlv_cmd_hdr(WMI_TAG_VDEV_SET_TPC_POWER_CMD,
++	cmd->tlv_header = ath12k_wmi_tlv_cmd_hdr(cmd_tag,
+ 						 sizeof(*cmd));
+ 	cmd->vdev_id = cpu_to_le32(vdev_id);
+ 	cmd->psd_power = cpu_to_le32(param->is_psd_power);
+@@ -11551,7 +11562,7 @@
+ 	ch = (struct wmi_vdev_ch_power_params *)ptr;
+ 
+ 	for (i = 0; i < param->num_pwr_levels; i++, ch++) {
+-		ch->tlv_header = ath12k_wmi_tlv_cmd_hdr(WMI_TAG_VDEV_CH_POWER_INFO,
++		ch->tlv_header = ath12k_wmi_tlv_cmd_hdr(chan_tag,
+ 							sizeof(*ch));
+ 		ch->chan_cfreq = cpu_to_le32(param->chan_power_info[i].chan_cfreq);
+ 		ch->tx_power = cpu_to_le32(param->chan_power_info[i].tx_power);
