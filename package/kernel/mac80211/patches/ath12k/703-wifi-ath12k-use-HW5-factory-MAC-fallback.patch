@@ -1,0 +1,29 @@
+wifi: ath12k: use the HW5 factory Wi-Fi MAC fallback
+
+Apply the HW5 factory MAC fallback to the 5 and 6 GHz PCIe radios when
+their firmware nodes supply no valid address. Use the per-radio ID to
+select the corresponding offset from EVA's /chosen/maca.
+
+Preserve the device address's precedence, the existing per-pdev
+adjustment and the firmware fallback.
+
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -8,6 +8,7 @@
+ #include <net/cfg80211.h>
+ #include <linux/etherdevice.h>
+ 
++#include "../avm-factory-mac.h"
+ #include "mac.h"
+ #include "core.h"
+ #include "debug.h"
+@@ -14808,7 +14809,8 @@
+ 			ar->mac_addr[4] += ar->pdev_idx;
+ 		}
+ 
+-		if (!device_get_mac_address(ar->ab->dev, address)) {
++		if (!device_get_mac_address(ar->ab->dev, address) ||
++		    !ath_avm_hw5_get_mac(ar->ab->dev, address)) {
+ 			ether_addr_copy(ar->mac_addr, address);
+ 			ar->mac_addr[4] += ar->pdev_idx;
+ 		}
