@@ -19,6 +19,30 @@ define Build/fit-avm-arm32
 	mv $@.new $@
 endef
 
+define Build/fritzbox-5690-pro-fit1
+	rm -rf $@.work
+	mkdir -p $@.work
+	sh $(CURDIR)/fritzbox-5690-pro/prepare-bootstrap.sh \
+		$(call mkfs_target_dir,$(subst +, ,$(notdir $(IMAGE_ROOTFS)))) $(LINUX_DIR) $@.work/bootstrap
+	+$(_SINGLE)$(call locked,{ \
+		set -e; \
+		cp $(LINUX_DIR)/.config $@.work/kernel.config; \
+		trap 'mv $@.work/kernel.config $(LINUX_DIR)/.config; touch $(LINUX_DIR)/.config' EXIT; \
+		$(LINUX_DIR)/scripts/config --file $(LINUX_DIR)/.config \
+			-e BLK_DEV_INITRD -e INITRAMFS_COMPRESSION_NONE \
+			-d INITRAMFS_FORCE -d INITRAMFS_PRESERVE_MTIME \
+			--set-str INITRAMFS_SOURCE "$@.work/bootstrap $(GENERIC_PLATFORM_DIR)/image/initramfs-base-files.txt" \
+			--set-val INITRAMFS_ROOT_UID $(shell id -u) --set-val INITRAMFS_ROOT_GID $(shell id -g); \
+		$(KERNEL_MAKE) $(MAKE_JOBSERVER) $(KERNEL_MAKEOPTS_IMAGE) Image; \
+		cp $(LINUX_DIR)/arch/arm64/boot/Image $@.work/bootstrap.Image; \
+	},gen-initramfs)
+	sh $(CURDIR)/fritzbox-5690-pro/make-fit1.sh $@ $@.work \
+		$(call mkfs_target_dir,$(subst +, ,$(notdir $(IMAGE_ROOTFS)))) $(IMAGE_ROOTFS) \
+		$@.work/bootstrap.Image $(KDIR)/image-$(DEVICE_DTS).dtb \
+		$(STAGING_DIR_HOST)/bin $(LINUX_DIR)/scripts/dtc $(SOURCE_DATE_EPOCH)
+	rm -rf $@.work
+endef
+
 define Device/8devices_kiwi-dvk
 	$(call Device/FitImage)
 	$(call Device/EmmcImage)
@@ -63,7 +87,6 @@ define Device/avm_fritzbox-5690-pro-common
 		fit-avm-arm32 lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb.lzma
 	DEVICE_PACKAGES := vrx619-dsl fritzbox-5690-pro-firmware kmod-leds-pwm \
 		kmod-ath11k-ahb kmod-ath12k
-	# RAM boot first; persistent slot selection still requires board validation.
 	IMAGES :=
 	BROKEN := y
 endef
@@ -87,6 +110,9 @@ define Device/avm_fritzbox-5690-pro-hw5
 	DEVICE_VARIANT := HWSubRevision 5
 	DEVICE_DTS_CONFIG := alder_HW279_config_5
 	DEVICE_DTS := ipq9574-avm-fritzbox-5690-pro-hw5
+	IMAGES := $$(if $$(IB),,factory.bin)
+	FILESYSTEMS/factory.bin := squashfs
+	IMAGE/factory.bin := fritzbox-5690-pro-fit1
 endef
 TARGET_DEVICES += avm_fritzbox-5690-pro-hw5
 

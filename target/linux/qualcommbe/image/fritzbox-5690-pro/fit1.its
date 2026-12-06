@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+
+/ {
+	description = "OpenWrt FRITZ!Box 5690 Pro HW5 fit1";
+	#address-cells = <1>;
+
+	images {
+		kernel-1 {
+			description = "OpenWrt HW5 slot bootstrap";
+			data = /incbin/("kernel.lzma");
+			type = "kernel";
+			arch = "arm";
+			os = "linux";
+			compression = "lzma";
+			load = <0x42008000>;
+			entry = <0x42008000>;
+			hash-1 {
+				algo = "crc32";
+				value = <0>;
+			};
+		};
+
+		fdt-1 {
+			description = "FRITZ!Box 5690 Pro HW5 fit1";
+			data = /incbin/("fit1.dtb.lzma");
+			type = "flat_dt";
+			arch = "arm";
+			compression = "lzma";
+			load = <0x436f9000>;
+			hash-1 {
+				algo = "crc32";
+				value = <0>;
+			};
+		};
+
+		filesystem-1 {
+			description = "OpenWrt SquashFS";
+			data = /incbin/("root.squashfs");
+			type = "filesystem";
+			compression = "none";
+			load = <0x44000000>;
+			hash-1 {
+				algo = "crc32";
+				value = <0>;
+			};
+		};
+	};
+
+	configurations {
+		default = "alder_HW279_config_5";
+
+		alder_HW279_config_5 {
+			description = "FRITZ!Box 5690 Pro HW5";
+			kernel = "kernel-1";
+			fdt = "fdt-1";
+			squashFS = "filesystem-1";
+		};
+	};
+};

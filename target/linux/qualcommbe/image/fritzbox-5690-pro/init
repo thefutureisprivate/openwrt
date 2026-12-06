@@ -1,0 +1,66 @@
+#!/bin/ash
+# SPDX-License-Identifier: GPL-2.0-only
+# Check the slot label and geometry before opening it for writes.
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export PATH
+set -eu
+. /etc/hw5-fit1-layout
+
+halt() {
+	echo "HW5 slot boot stopped: $*" >/dev/console
+	while :; do sleep 60; done
+}
+
+must() { "$@" || halt "$1 failed"; }
+read_prop() { tr -d '\000' <"/sys/firmware/devicetree/base/chosen/$1"; }
+
+must mount -t proc proc /proc
+must mount -t sysfs sysfs /sys
+[ "$(tr '\000' '\n' </sys/firmware/devicetree/base/compatible | sed -n 1p)" = avm,fritzbox-5690-pro-hw5 ] || halt 'unexpected board'
+[ "$(read_prop openwrt,hardware-slot)" = fit1 ] || halt 'unexpected slot selector'
+build=$(read_prop openwrt,slot-build-id)
+[ -n "$build" ] || halt 'missing image marker'
+
+p=/sys/class/block/mmcblk0p24
+attempts=0
+while [ ! -r "$p/uevent" ]; do
+	[ "$attempts" -lt 15 ] || halt 'eMMC partition did not appear'
+	sleep 1
+	attempts=$((attempts + 1))
+done
+[ "$(sed -n 's/^PARTNAME=//p' "$p/uevent")" = fit1 ] || halt 'partition name mismatch'
+[ "$(cat "$p/start")" = 284672 ] && [ "$(cat "$p/size")" = 163840 ] || halt 'partition geometry mismatch'
+[ "$(cat /sys/class/block/mmcblk0/queue/logical_block_size)" = 512 ] || halt 'sector size mismatch'
+IFS=: read -r major minor <"$p/dev"
+case "$major:$minor" in 179:*) ;; *) halt 'unexpected eMMC device';; esac
+must mknod /dev/mmcblk0p24 b "$major" "$minor"
+must mknod /dev/loop0 b 7 0
+must mknod /dev/loop1 b 7 1
+
+# Map the declared SquashFS member read-only. The root marker ties it to this boot.
+must fritz_fit -c alder_HW279_config_5 -L /dev/loop0 /dev/mmcblk0p24
+must mount -t squashfs -o ro /dev/loop0 /lower
+[ "$(cat /lower/etc/hw5-slot-build-id)" = "$build" ] || halt 'root image marker mismatch'
+
+# The upper filesystem stays inside the configured fit1 overlay range.
+# Mount it read-only first and refuse unexpected or unprovisioned media.
+release=$(uname -r)
+if ! grep -qw ext4 /proc/filesystems; then
+	for module in mbcache jbd2 ext4; do must insmod "/lib/modules/$release/$module.ko"; done
+fi
+must losetup -r -o "$fit_area" --sizelimit "$overlay_size" /dev/loop1 /dev/mmcblk0p24
+must mount -t ext4 -o ro,noload,nodev,nosuid /dev/loop1 /upper
+[ "$(cat /upper/.hw5-overlay)" = "$overlay_marker" ] || halt 'overlay marker mismatch'
+[ -d /upper/upper ] && [ ! -L /upper/upper ] || halt 'overlay upper directory invalid'
+[ -d /upper/work ] && [ ! -L /upper/work ] || halt 'overlay work directory invalid'
+must umount /upper
+must losetup -d /dev/loop1
+must losetup -o "$fit_area" --sizelimit "$overlay_size" /dev/loop1 /dev/mmcblk0p24
+must mount -t ext4 -o rw,nodev,nosuid /dev/loop1 /upper
+must mount -t overlay -o lowerdir=/lower,upperdir=/upper/upper,workdir=/upper/work overlay /newroot
+must mkdir -p /newroot/rom /newroot/overlay
+must mount -o move /lower /newroot/rom
+must mount -o move /upper /newroot/overlay
+must umount /proc
+must umount /sys
+exec switch_root /newroot /sbin/init
