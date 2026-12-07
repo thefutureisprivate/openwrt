@@ -19,11 +19,12 @@ define Build/fit-avm-arm32
 	mv $@.new $@
 endef
 
-define Build/fritzbox-5690-pro-fit1
-	rm -rf $@.work
-	mkdir -p $@.work
+FRITZBOX_5690_HW5_KERNEL := $(STAGING_DIR_IMAGE)/fritzbox-5690-pro-hw5-bootstrap.Image
+
+define Build/fritzbox-5690-pro-bootstrap
 	sh $(CURDIR)/fritzbox-5690-pro/prepare-bootstrap.sh \
 		$(call mkfs_target_dir,$(subst +, ,$(notdir $(IMAGE_ROOTFS)))) $(LINUX_DIR) $@.work/bootstrap
+	mkdir -p $(STAGING_DIR_IMAGE)
 	+$(_SINGLE)$(call locked,{ \
 		set -e; \
 		cp $(LINUX_DIR)/.config $@.work/kernel.config; \
@@ -34,11 +35,17 @@ define Build/fritzbox-5690-pro-fit1
 			--set-str INITRAMFS_SOURCE "$@.work/bootstrap $(GENERIC_PLATFORM_DIR)/image/initramfs-base-files.txt" \
 			--set-val INITRAMFS_ROOT_UID $(shell id -u) --set-val INITRAMFS_ROOT_GID $(shell id -g); \
 		$(KERNEL_MAKE) $(MAKE_JOBSERVER) $(KERNEL_MAKEOPTS_IMAGE) Image; \
-		cp $(LINUX_DIR)/arch/arm64/boot/Image $@.work/bootstrap.Image; \
+		cp $(LINUX_DIR)/arch/arm64/boot/Image $(FRITZBOX_5690_HW5_KERNEL); \
 	},gen-initramfs)
+endef
+
+define Build/fritzbox-5690-pro-fit1
+	rm -rf $@.work
+	mkdir -p $@.work
+	$(if $(IB),,$(call Build/fritzbox-5690-pro-bootstrap))
 	sh $(CURDIR)/fritzbox-5690-pro/make-fit1.sh $@ $@.work \
 		$(call mkfs_target_dir,$(subst +, ,$(notdir $(IMAGE_ROOTFS)))) $(IMAGE_ROOTFS) \
-		$@.work/bootstrap.Image $(KDIR)/image-$(DEVICE_DTS).dtb \
+		$(FRITZBOX_5690_HW5_KERNEL) $(KDIR)/image-$(DEVICE_DTS).dtb \
 		$(STAGING_DIR_HOST)/bin $(LINUX_DIR)/scripts/dtc $(SOURCE_DATE_EPOCH)
 	rm -rf $@.work
 endef
@@ -89,17 +96,19 @@ define Device/avm_fritzbox-5690-pro-hw5
 		fit-avm-arm32 lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb.lzma
 	DEVICE_PACKAGES := vrx619-dsl fritzbox-5690-pro-firmware kmod-leds-pwm \
 		kmod-ath11k-ahb kmod-ath12k
-	IMAGES := $$(if $$(IB),,factory.bin sysupgrade.bin)
+	IMAGES := $(if $(IB),,factory.bin) sysupgrade.bin
 	FILESYSTEMS/factory.bin := squashfs
 	FILESYSTEMS/sysupgrade.bin := squashfs
 	IMAGE_METADATA := "hw5_fit1": 1
 	IMAGE/factory.bin := fritzbox-5690-pro-fit1
-	IMAGE/sysupgrade.bin := append-image squashfs-factory.bin | append-metadata
+	IMAGE/sysupgrade.bin := $(if $(IB),fritzbox-5690-pro-fit1,append-image squashfs-factory.bin) | append-metadata
 endef
 TARGET_DEVICES += avm_fritzbox-5690-pro-hw5
 
+ifndef IB
 $(KDIR)/tmp/$(IMG_PREFIX)-avm_fritzbox-5690-pro-hw5-squashfs-sysupgrade.bin: \
 	$(BIN_DIR)/$(IMG_PREFIX)-avm_fritzbox-5690-pro-hw5-squashfs-factory.bin
+endif
 
 define Device/linksys_ln6001
 	$(call Device/FitImage)
