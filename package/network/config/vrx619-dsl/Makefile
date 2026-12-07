@@ -3,8 +3,9 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=vrx619-dsl
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 PKG_LICENSE:=GPL-2.0-only
+PKG_MAINTAINER:=The future is private. <contact@thefutureisprivate.dev>
 PKG_BUILD_DEPENDS:=vrx619_ep
 PKG_BUILD_FLAGS:=gc-sections
 
@@ -14,13 +15,12 @@ define Package/vrx619-dsl
   SECTION:=net
   CATEGORY:=Network
   TITLE:=VRX619 DSL line controller
-  DEPENDS:=+kmod-vrx619_dp +libubox +libubus @BROKEN
+  DEPENDS:=+kmod-vrx619_dp +libubox +libubus
 endef
 
 define Package/vrx619-dsl/description
   Native VRX619 line configuration, activation, retraining and temperature
   recovery with ubus control. The host datapath supports VDSL PTM and ADSL ATM.
-  Hardware validation is pending.
 endef
 
 define Package/vrx619-dsl/conffiles

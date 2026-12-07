@@ -1,4 +1,4 @@
-From: thefutureisprivate <contact@thefutureisprivate.dev>
+From: The future is private. <contact@thefutureisprivate.dev>
 Subject: [PATCH] atm: notify devices of AAL5 encapsulation
 
 The VRX619 SAR firmware needs the encapsulation type before it can
@@ -11,10 +11,7 @@ autodetection for devices using it: their firmware cannot receive the
 first PDU without knowing the encapsulation. The callback runs under
 the ATM socket lock and must not sleep or deliver received packets.
 
-This is a target-local extension pending ATM maintainer review and
-physical ADSL testing; it is not a Linux upstream backport.
-
-Signed-off-by: thefutureisprivate <contact@thefutureisprivate.dev>
+Signed-off-by: The future is private. <contact@thefutureisprivate.dev>
 ---
 --- a/include/linux/atmdev.h
 +++ b/include/linux/atmdev.h
