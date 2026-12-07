@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-#include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/err.h>
 #include <linux/module.h>
 #include <linux/pci.h>
 #include <linux/platform_device.h>
+#include <linux/slab.h>
 #include <linux/platform_data/vrx619.h>
 
 #define VRX619_BAR	0
@@ -47,6 +47,7 @@ static int vrx619_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	if (ret)
 		return dev_err_probe(&pdev->dev, ret, "failed to enable device\n");
 
+	pci_clear_master(pdev);
 	pdata.memsize = pci_resource_len(pdev, VRX619_BAR);
 	if (!(pci_resource_flags(pdev, VRX619_BAR) & IORESOURCE_MEM) ||
 	    !pdata.memsize)
@@ -62,8 +63,9 @@ static int vrx619_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		return dev_err_probe(&pdev->dev, PTR_ERR(pdata.membase),
 				     "failed to map BAR0\n");
 
-	pci_set_master(pdev);
-	udelay(1);
+	pdata.dma = devm_kzalloc(&pdev->dev, sizeof(*pdata.dma), GFP_KERNEL);
+	if (!pdata.dma)
+		return -ENOMEM;
 
 	/* Children are removed before bus mastering and BAR0 are released. */
 	ret = devm_add_action_or_reset(&pdev->dev, vrx619_clear_master, pdev);

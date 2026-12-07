@@ -788,7 +788,12 @@ static void vrx619_halt(struct vrx619_pmi *pmi)
 
 static int vrx619_restart(struct vrx619_pmi *pmi)
 {
+	if (vrx619_dma_blocked(pmi->pdata))
+		return -EIO;
 	vrx619_halt(pmi);
+	if (vrx619_dma_blocked(pmi->pdata))
+		return -EIO;
+
 	mutex_lock(&pmi->io_lock);
 	pmi->error = 0;
 	pmi->pending = false;
@@ -806,6 +811,8 @@ static int vrx619_pmi_probe(struct platform_device *pdev)
 
 	if (!pdata || pdata->memsize < 6 * VRX619_PAGE_SIZE)
 		return -EINVAL;
+	if (vrx619_dma_blocked(pdata))
+		return -EIO;
 	pmi = kzalloc(sizeof(*pmi), GFP_KERNEL);
 	if (!pmi)
 		return -ENOMEM;

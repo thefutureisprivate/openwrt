@@ -86,7 +86,6 @@ struct vrx619_dp {
 	bool running;
 	bool traffic_enabled;
 	bool fault;
-	bool quarantine;
 };
 
 static void vrx619_atm_receive(struct vrx619_dp *dp, u32 subif,
@@ -120,7 +119,7 @@ static void vrx619_buffers_free(struct vrx619_dp *dp)
 	unsigned int i;
 
 	/* Do not reuse memory while a failed endpoint still has pending DMA. */
-	if (dp->quarantine)
+	if (vrx619_dma_blocked(dp->pdata))
 		return;
 	for (i = 0; i < VRX619_RING_COUNT; i++) {
 		ring = &dp->ring[i];
@@ -538,23 +537,38 @@ drop:
 	return NETDEV_TX_OK;
 }
 
+static int vrx619_dma_quiesce(const struct vrx619_platform_data *pdata)
+{
+	struct pci_dev *pdev = pdata->pdev;
+	u16 command, devsta;
+	int ret, status;
+
+	/* Let the ACA finish outstanding accesses before fencing the endpoint. */
+	ret = vrx619_aca_stop(pdata);
+	pci_clear_master(pdev);
+	status = pci_read_config_word(pdev, PCI_COMMAND, &command);
+	if (status || command == U16_MAX || (command & PCI_COMMAND_MASTER))
+		ret = -EIO;
+	else if (!pci_wait_for_pending_transaction(pdev))
+		ret = -ETIMEDOUT;
+	else if (pcie_capability_read_word(pdev, PCI_EXP_DEVSTA, &devsta) ||
+		 (devsta & PCI_EXP_DEVSTA_TRPND))
+		ret = -EIO;
+
+	if (ret)
+		WRITE_ONCE(pdata->dma->quarantined, true);
+	return ret;
+}
+
 static void vrx619_dma_stop(struct vrx619_dp *dp)
 {
-	struct pci_dev *pdev = dp->pdata->pdev;
-	int ret;
+	int ret = vrx619_dma_quiesce(dp->pdata);
 
-	ret = vrx619_aca_stop(dp->pdata);
-	pci_clear_master(pdev);
 	if (ret) {
-		dp->quarantine = true;
-		dev_err(&pdev->dev, "ACA stop failed: %d; retaining buffers until reboot\n", ret);
-	}
-	if (!pci_wait_for_pending_transaction(pdev)) {
-		dp->quarantine = true;
-		dev_err(&pdev->dev, "DMA did not drain; retaining buffers until reboot\n");
-	}
-	if (dp->quarantine)
 		WRITE_ONCE(dp->fault, true);
+		dev_err(&dp->pdata->pdev->dev,
+			"cannot quiesce DMA (%d), retaining packet buffers\n", ret);
+	}
 }
 
 static int vrx619_start(struct vrx619_dp *dp)
@@ -564,8 +578,14 @@ static int vrx619_start(struct vrx619_dp *dp)
 	unsigned int i;
 	int ret;
 
-	if (READ_ONCE(dp->fault))
+	if (READ_ONCE(dp->fault) || vrx619_dma_blocked(dp->pdata))
 		return -EIO;
+
+	/* Verify hardware again after a PCI unbind, rescan or module reload. */
+	ret = vrx619_dma_quiesce(dp->pdata);
+	if (ret)
+		return dev_err_probe(&dp->pdata->pdev->dev, ret, "DMA is not idle\n");
+
 	ret = vrx619_buffers_alloc(dp);
 	if (ret)
 		return ret;
@@ -574,11 +594,12 @@ static int vrx619_start(struct vrx619_dp *dp)
 		rings[i].count = dp->ring[i].count;
 	}
 	vrx619_aca_hif(&dp->image, pci_bus_address(dp->pdata->pdev, 0), rings, hif);
-	pci_set_master(dp->pdata->pdev);
 	ret = vrx619_aca_init(dp->pdata, &dp->image, hif);
 	if (ret)
 		goto stop;
+
 	dma_wmb();
+	pci_set_master(dp->pdata->pdev);
 	vrx619_dp_write(dp, VRX619_RXIN_ADD, VRX619_RX_COUNT);
 	ret = vrx619_aca_start(dp->pdata, &dp->image);
 	if (ret)
@@ -882,6 +903,8 @@ static int vrx619_dp_probe(struct platform_device *pdev)
 
 	if (!pdata || pdata->memsize < SZ_8M)
 		return -EINVAL;
+	if (vrx619_dma_blocked(pdata))
+		return -EIO;
 	ndev = alloc_etherdev(sizeof(*dp));
 	if (!ndev)
 		return -ENOMEM;
