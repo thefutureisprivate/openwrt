@@ -64,7 +64,7 @@ make_ath12k_api2() {
 [ "$#" -eq 2 ] || {
 	echo "Usage: $0 FRITZ.Box_5690_Pro-08.25.image output-directory" >&2
 	echo "Import locally supplied firmware before binding the modem and Wi-Fi drivers." >&2
-	echo "Use /lib/firmware as output on the RAM-booted development image." >&2
+	echo "Use /lib/firmware as output on OpenWrt." >&2
 	exit 1
 }
 

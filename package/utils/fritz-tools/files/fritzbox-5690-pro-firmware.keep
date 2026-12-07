@@ -1,0 +1,11 @@
+/lib/firmware/vrx619/xcpe_fw.bin
+/lib/firmware/vrx619/aca_fw.bin
+/lib/firmware/IPQ9574/q6_fw.*
+/lib/firmware/IPQ9574/m3_fw.*
+/lib/firmware/ath11k/IPQ9574/hw1.0/regdb.bin
+/lib/firmware/ath12k/QCN9274/hw2.0/regdb.bin
+/lib/firmware/ath12k/QCN9274/hw2.0/amss.bin
+/lib/firmware/ath12k/QCN9274/hw2.0/m3.bin
+/lib/firmware/ath12k/QCN9274/hw2.0/license.dat
+/lib/firmware/ath12k/QCN9274/hw2.0/firmware-2.bin
+/lib/firmware/avm/fritzbox-5690-pro/

@@ -29,9 +29,9 @@ printf '%s\n' "$marker" > "$work/root/etc/hw5-slot-build-id"
 mount_root="$work/root/lib/preinit/80_mount_root"
 done_script="$work/root/etc/init.d/done"
 grep -Fxq '[ "$INITRAMFS" = "1" ] || boot_hook_add preinit_main do_mount_root' "$mount_root"
-sed -i '/^\[ "\$INITRAMFS" = "1" \] || boot_hook_add preinit_main do_mount_root/s/^/[ -f \/etc\/hw5-slot-build-id ] || /' "$mount_root"
+sed -i '/^\[ "\$INITRAMFS" = "1" \] || boot_hook_add preinit_main do_mount_root/s/^/[ -f \/rom\/etc\/hw5-slot-build-id ] || /' "$mount_root"
 grep -q '^[[:space:]]mount_root done$' "$done_script"
-sed -i 's/^\([[:space:]]\)mount_root done$/\1[ -f \/etc\/hw5-slot-build-id ] || mount_root done/' "$done_script"
+sed -i 's/^\([[:space:]]\)mount_root done$/\1[ -f \/rom\/etc\/hw5-slot-build-id ] || mount_root done/' "$done_script"
 env -u SOURCE_DATE_EPOCH "$host/mksquashfs4" "$work/root" "$work/root.squashfs" -noappend -root-owned \
 	-no-xattrs -comp xz -mkfs-time "$epoch" -all-time "$epoch"
 

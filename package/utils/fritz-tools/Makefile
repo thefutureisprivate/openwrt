@@ -3,7 +3,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=fritz-tools
-PKG_RELEASE:=9
+PKG_RELEASE:=12
 PKG_LICENSE:=GPL-2.0-only GPL-2.0-or-later
 PKG_CONFIG_DEPENDS:=CONFIG_PACKAGE_fritz-fit
 CMAKE_INSTALL:=1
@@ -48,7 +48,7 @@ endef
 define Package/fritzbox-5690-pro-firmware
   $(call Package/fritz-tools/Default)
   TITLE:=FRITZ!Box 5690 Pro firmware importer
-  DEPENDS:=@TARGET_qualcommbe @BROKEN +fritz-fit +fritz-caldata +kmod-fs-squashfs +losetup
+  DEPENDS:=@TARGET_qualcommbe_ipq95xx +fritz-fit +fritz-caldata +kmod-fs-squashfs +losetup
 endef
 
 define Package/fritzbox-5690-pro-firmware/description
@@ -93,8 +93,9 @@ define Package/fritz-fit/install
 endef
 
 define Package/fritzbox-5690-pro-firmware/install
-	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_DIR) $(1)/usr/sbin $(1)/lib/upgrade/keep.d
 	$(INSTALL_BIN) ./files/fritzbox-5690-pro-firmware $(1)/usr/sbin/
+	$(INSTALL_DATA) ./files/fritzbox-5690-pro-firmware.keep $(1)/lib/upgrade/keep.d/fritzbox-5690-pro-firmware
 endef
 
 CMAKE_OPTIONS += \

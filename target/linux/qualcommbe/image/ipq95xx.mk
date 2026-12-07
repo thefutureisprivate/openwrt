@@ -74,47 +74,32 @@ define Device/askey_sbe1v1k
 endef
 TARGET_DEVICES += askey_sbe1v1k
 
-define Device/avm_fritzbox-5690-pro-common
+define Device/avm_fritzbox-5690-pro-hw5
 	$(call Device/FitImage)
 	DEVICE_VENDOR := AVM
 	DEVICE_MODEL := FRITZ!Box 5690 Pro
+	DEVICE_VARIANT := HWSubRevision 5
 	SOC := ipq9574
 	KERNEL_LOADADDR := 0x42008000
 	DEVICE_DTS_LOADADDR := 0x48000000
 	DEVICE_DTC_FLAGS := -@
-	DEVICE_DTS_CONFIG := alder_HW279_config_2
+	DEVICE_DTS_CONFIG := alder_HW279_config_5
+	DEVICE_DTS := ipq9574-avm-fritzbox-5690-pro-hw5
 	KERNEL = kernel-bin | avm-arm64-shim | lzma | \
 		fit-avm-arm32 lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb.lzma
 	DEVICE_PACKAGES := vrx619-dsl fritzbox-5690-pro-firmware kmod-leds-pwm \
 		kmod-ath11k-ahb kmod-ath12k
-	IMAGES :=
-	BROKEN := y
-endef
-
-define Device/avm_fritzbox-5690-pro
-	$(call Device/avm_fritzbox-5690-pro-common)
-	DEVICE_DTS := ipq9574-avm-fritzbox-5690-pro
-endef
-TARGET_DEVICES += avm_fritzbox-5690-pro
-
-define Device/avm_fritzbox-5690-pro-hw0
-	$(call Device/avm_fritzbox-5690-pro-common)
-	DEVICE_VARIANT := HWSubRevision 0
-	DEVICE_DTS_CONFIG := alder_HW279_config_0
-	DEVICE_DTS := ipq9574-avm-fritzbox-5690-pro-hw0
-endef
-TARGET_DEVICES += avm_fritzbox-5690-pro-hw0
-
-define Device/avm_fritzbox-5690-pro-hw5
-	$(call Device/avm_fritzbox-5690-pro-common)
-	DEVICE_VARIANT := HWSubRevision 5
-	DEVICE_DTS_CONFIG := alder_HW279_config_5
-	DEVICE_DTS := ipq9574-avm-fritzbox-5690-pro-hw5
-	IMAGES := $$(if $$(IB),,factory.bin)
+	IMAGES := $$(if $$(IB),,factory.bin sysupgrade.bin)
 	FILESYSTEMS/factory.bin := squashfs
+	FILESYSTEMS/sysupgrade.bin := squashfs
+	IMAGE_METADATA := "hw5_fit1": 1
 	IMAGE/factory.bin := fritzbox-5690-pro-fit1
+	IMAGE/sysupgrade.bin := append-image squashfs-factory.bin | append-metadata
 endef
 TARGET_DEVICES += avm_fritzbox-5690-pro-hw5
+
+$(KDIR)/tmp/$(IMG_PREFIX)-avm_fritzbox-5690-pro-hw5-squashfs-sysupgrade.bin: \
+	$(BIN_DIR)/$(IMG_PREFIX)-avm_fritzbox-5690-pro-hw5-squashfs-factory.bin
 
 define Device/linksys_ln6001
 	$(call Device/FitImage)

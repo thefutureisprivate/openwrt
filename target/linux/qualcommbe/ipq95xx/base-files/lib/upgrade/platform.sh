@@ -1,16 +1,18 @@
 PART_NAME=firmware
 REQUIRE_IMAGE_METADATA=1
 
-RAMFS_COPY_BIN='fw_printenv fw_setenv head cmp sha256sum tr mktemp'
+RAMFS_COPY_BIN='fw_printenv fw_setenv head cmp sha256sum tr mktemp fritz_fit jsonfilter'
 RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
 
 platform_check_image() {
 	case "$(board_name)" in
 	avm,fritzbox-5690-pro|\
-	avm,fritzbox-5690-pro-hw0|\
-	avm,fritzbox-5690-pro-hw5)
+	avm,fritzbox-5690-pro-hw0)
 		echo "Persistent installation is not supported on this board yet" >&2
-		return 1
+		return 74
+		;;
+	avm,fritzbox-5690-pro-hw5)
+		fritzbox_5690_upgrade "$1" check || return 74
 		;;
 	linksys,ln6001)
 		ln6001_preflight "$1" || {
@@ -28,9 +30,11 @@ platform_check_image() {
 platform_do_upgrade() {
 	case "$(board_name)" in
 	avm,fritzbox-5690-pro|\
-	avm,fritzbox-5690-pro-hw0|\
+	avm,fritzbox-5690-pro-hw0)
+		exit 1
+		;;
 	avm,fritzbox-5690-pro-hw5)
-		return 1
+		fritzbox_5690_upgrade "$1" write || exit 1
 		;;
 	8devices,kiwi-dvk)
 		CI_KERNPART="0:HLOS"
