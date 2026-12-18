@@ -424,6 +424,7 @@ json_load "$(/usr/libexec/validate_firmware_image "$IMAGE")" || {
 }
 json_get_var valid "valid"
 json_get_var forceable "forceable"
+json_get_var allow_backup "allow_backup"
 [ "$valid" -eq 0 ] && {
 	if [ $FORCE -eq 1 ] && [ "$forceable" -eq 1 ]; then
 		echo "Image check failed but --force given - will update anyway!" >&2
@@ -432,6 +433,14 @@ json_get_var forceable "forceable"
 		exit 1
 	fi
 }
+
+if [ "$allow_backup" = 0 ]; then
+	if [ -n "$CONF_IMAGE" ] || ask_bool "$SAVE_CONFIG" "Keep config files over reflash"; then
+		echo "This image cannot preserve a configuration backup. Use sysupgrade -n without -f." >&2
+		exit 1
+	fi
+	export SAVE_CONFIG=0
+fi
 
 if [ -n "$CONF_IMAGE" ]; then
 	case "$(get_magic_word "$CONF_IMAGE" cat)" in
@@ -444,7 +453,7 @@ if [ -n "$CONF_IMAGE" ]; then
 	esac
 	get_image "$CONF_IMAGE" "cat" > "$CONF_TAR"
 	export SAVE_CONFIG=1
-elif ask_bool $SAVE_CONFIG "Keep config files over reflash"; then
+elif [ "$allow_backup" != 0 ] && ask_bool $SAVE_CONFIG "Keep config files over reflash"; then
 	[ $TEST -eq 1 ] || create_backup_archive "$CONF_TAR" || exit
 	export SAVE_CONFIG=1
 else
@@ -475,7 +484,7 @@ else
 	[ $USE_CURR_PART -eq 1 ] && json_add_boolean use_curr_part 1
 	json_close_object
 
-	ubus -S call system sysupgrade "$(json_dump)"
+	ubus -S -t "${SYSUPGRADE_UBUS_TIMEOUT:-30}" call system sysupgrade "$(json_dump)"
 	rc=$?
 	# procd execs the stage2 upgrader without replying, so a dropped
 	# connection (UBUS_STATUS_CONNECTION_FAILED) means the handoff succeeded.
