@@ -99,7 +99,9 @@ define Device/avm_fritzbox-5690-pro-hw5
 	DEVICE_DTS := ipq9574-avm-fritzbox-5690-pro-hw5
 	KERNEL = kernel-bin | avm-arm64-shim | lzma | \
 		fit-avm-arm32 lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb.lzma
-	DEVICE_PACKAGES := fritz-fit losetup kmod-fs-ext4 kmod-leds-pwm
+	DEVICE_PACKAGES := fritz-fit losetup kmod-fs-ext4 kmod-leds-pwm \
+		fritzbox-5690-pro-firmware \
+		kmod-ath11k-ahb kmod-ath12k
 	IMAGES := $(if $(IB),,factory.bin) sysupgrade.bin
 	FILESYSTEMS/factory.bin := squashfs
 	FILESYSTEMS/sysupgrade.bin := squashfs
