@@ -64,7 +64,7 @@ make_ath12k_api2() {
 [ "$#" -eq 2 ] || {
 	echo "Usage: $0 FRITZ.Box_5690_Pro-08.25.image output-directory" >&2
 	echo "An archived copy is available from https://avm.ottertel.de/fritzbox/fritzbox-5690-pro/deutschland/fritz.os/" >&2
-	echo "Import locally supplied firmware before binding the Wi-Fi drivers." >&2
+	echo "Import locally supplied firmware before binding the modem and Wi-Fi drivers." >&2
 	echo "Use /lib/firmware as output on OpenWrt." >&2
 	exit 1
 }
@@ -99,6 +99,8 @@ mount -t squashfs -o ro,nodev,nosuid,noexec "$loop" "$work/root" ||
 	fail "Cannot mount the stock root filesystem read-only"
 mounted=1
 
+copy_firmware lib/modules/dsp_vr12/xcpe_fw_image.bin vrx619/xcpe_fw.bin
+copy_firmware lib/firmware/09AA/aca_fw.bin vrx619/aca_fw.bin
 for prefix in q6_fw m3_fw; do
 	copy_firmware "lib/firmware/IPQ9574/$prefix.mdt" "IPQ9574/$prefix.mdt"
 	for file in "$work/root/lib/firmware/IPQ9574/$prefix".b??; do

@@ -258,7 +258,7 @@
 	pinctrl-0 = <&dsl_reset_pins>;
 	pinctrl-names = "default";
 	perst-gpios = <&tlmm 31 GPIO_ACTIVE_LOW>;
-	status = "disabled";
+	status = "okay";
 
 	pcie@0 {
 		device_type = "pci";
@@ -276,7 +276,7 @@
 };
 
 &pcie1_phy {
-	status = "disabled";
+	status = "okay";
 };
 
 &pcie2 {

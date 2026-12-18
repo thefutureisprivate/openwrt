@@ -1,3 +1,5 @@
+/lib/firmware/vrx619/xcpe_fw.bin
+/lib/firmware/vrx619/aca_fw.bin
 /lib/firmware/IPQ9574/q6_fw.*
 /lib/firmware/IPQ9574/m3_fw.*
 /lib/firmware/ath11k/IPQ9574/hw1.0/regdb.bin

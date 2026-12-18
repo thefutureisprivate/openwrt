@@ -52,7 +52,7 @@ define Package/fritzbox-5690-pro-firmware
 endef
 
 define Package/fritzbox-5690-pro-firmware/description
-  Extract Wi-Fi firmware from a user-supplied FRITZ!OS 8.25 image.
+  Extract modem and Wi-Fi firmware from a user-supplied FRITZ!OS 8.25 image.
   No vendor firmware is downloaded or included in this package.
 endef
 
